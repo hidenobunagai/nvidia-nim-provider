@@ -95,6 +95,14 @@ describe("estimateTokens", () => {
   it("returns 0 for empty text", () => {
     expect(estimateTokens("")).toBe(0);
   });
+
+  it("counts supplementary-plane CJK ideographs at ~1 token each", () => {
+    // U+20BB7 (𐮷) is a CJK Ext B ideograph: a surrogate pair in UTF-16, so a
+    // BMP-only pattern misses it and it was counted at the Latin rate (1 token
+    // for two characters instead of 1 per character).
+    const text = "\u{20BB7}\u{20BB7}\u{20BB7}\u{20BB7}";
+    expect(estimateTokens(text)).toBe(4);
+  });
 });
 
 describe("estimateMessagesTokens", () => {
@@ -105,6 +113,65 @@ describe("estimateMessagesTokens", () => {
     ];
     expect(estimateMessagesTokens(messages as any)).toBe(
       estimateTokens("Hello") + estimateTokens("world"),
+    );
+  });
+
+  it("counts tool call name and JSON arguments", () => {
+    const args = { city: "Tokyo" };
+    const messages = [
+      {
+        content: [new vscode.LanguageModelToolCallPart("call_1", "get_weather", args)],
+      },
+    ];
+    expect(estimateMessagesTokens(messages as any)).toBe(
+      estimateTokens("get_weather") + estimateTokens(JSON.stringify(args)),
+    );
+  });
+
+  it("counts tool result text", () => {
+    const messages = [
+      {
+        content: [
+          new vscode.LanguageModelToolResultPart("call_1", [
+            new vscode.LanguageModelTextPart("Sunny, 25C"),
+          ]),
+        ],
+      },
+    ];
+    expect(estimateMessagesTokens(messages as any)).toBe(estimateTokens("Sunny, 25C"));
+  });
+
+  it("counts a large tool result that would bypass the context guard on text alone", () => {
+    const longResult = "x".repeat(2000);
+    const messages = [
+      { content: [new vscode.LanguageModelTextPart("hi")] },
+      {
+        content: [
+          new vscode.LanguageModelToolResultPart("call_1", [
+            new vscode.LanguageModelTextPart(longResult),
+          ]),
+        ],
+      },
+    ];
+    expect(estimateMessagesTokens(messages as any)).toBe(
+      estimateTokens("hi") + estimateTokens(longResult),
+    );
+    expect(estimateMessagesTokens(messages as any)).toBeGreaterThan(900);
+  });
+
+  it("counts structured tool result values via their JSON form", () => {
+    const messages = [
+      {
+        content: [
+          new vscode.LanguageModelToolResultPart("call_1", [
+            { value: { filePath: "/tmp/a.txt", content: "hello" } },
+          ]),
+        ],
+      },
+    ];
+    expect(estimateMessagesTokens(messages as any)).toBeGreaterThan(0);
+    expect(estimateMessagesTokens(messages as any)).toBe(
+      estimateTokens(JSON.stringify({ filePath: "/tmp/a.txt", content: "hello" })),
     );
   });
 });
