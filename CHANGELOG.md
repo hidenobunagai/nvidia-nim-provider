@@ -1,5 +1,16 @@
 # Change Log
 
+## [0.3.9] - 2026-11-30
+
+### Fixed
+
+- **Token estimates ignored tool calls and tool results, so the context-window guard could be bypassed in agent mode.** `estimateMessagesTokens` (`src/tokenizer.ts`) counted only text and data-text parts, while `convertMessages` sends tool call parts (name + JSON arguments) and tool result parts to the API verbatim — and in agent mode those are usually the largest share of the payload. A conversation whose visible text was short but whose tool payload was large therefore passed the guard in `provider.ts`, over-allocated the output budget, and was rejected by the API instead of returning the structured `TOKEN_LIMIT_EXCEEDED` error. Tool calls are now counted via `getToolCallInfo` (name + safely stringified arguments) and tool results via `getToolResultTexts`, reusing the same extraction `convertMessages` uses so the estimate and the payload cannot drift apart.
+- **Supplementary-plane CJK ideographs were counted at the Latin rate.** Characters in U+20000–U+2FA1F (CJK Ext B and later) arrive as surrogate pairs, so the BMP-only CJK pattern in `estimateTokens` missed them and counted two ideographs as one token instead of one token each. They now count at the CJK rate.
+
+### Added
+
+- **Tests for the tool-part estimates** (`tests/utils.test.ts`): five new cases — supplementary-plane CJK counting, tool call name + arguments, tool result text, a 2,000-character tool result that would bypass the guard on text alone, and structured tool result values counted via their JSON form. 17 suites, 292 tests.
+
 ## [0.3.8] - 2026-10-16
 
 ### Fixed
