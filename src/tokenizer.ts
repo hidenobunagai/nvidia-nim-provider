@@ -1,5 +1,12 @@
 import * as vscode from "vscode";
-import { getDataPartTextValue, getTextPartValue, type LegacyPart } from "./message-parts";
+import {
+  getDataPartTextValue,
+  getTextPartValue,
+  getToolCallInfo,
+  getToolResultTexts,
+  isToolResultPart,
+  type LegacyPart,
+} from "./message-parts";
 
 /**
  * CJK and full-width characters.  Modern tokenizers typically encode these at
@@ -21,7 +28,12 @@ export function estimateTokens(text: string): number {
   let cjkCount = 0;
   let otherCount = 0;
   for (const ch of text) {
-    if (CJK_CHAR_PATTERN.test(ch)) {
+    const codePoint = ch.codePointAt(0) ?? 0;
+    // Supplementary-plane CJK (Ext B and later, U+20000–U+2FA1F) arrives as a
+    // surrogate pair, so the BMP-only pattern above cannot match it; without
+    // this range those ideographs were counted at the Latin rate.
+    const isSupplementaryCjk = codePoint >= 0x20000 && codePoint <= 0x2fa1f;
+    if (isSupplementaryCjk || CJK_CHAR_PATTERN.test(ch)) {
       cjkCount += 1;
     } else {
       otherCount += 1;
@@ -30,12 +42,41 @@ export function estimateTokens(text: string): number {
   return cjkCount + Math.ceil(otherCount / 2);
 }
 
+function stringifyToolArguments(args: unknown): string {
+  if (args === undefined) return "";
+  try {
+    return JSON.stringify(args) ?? "";
+  } catch {
+    return String(args);
+  }
+}
+
 export function estimateMessagesTokens(
   messages: readonly { content: (vscode.LanguageModelInputPart | LegacyPart)[] }[],
 ): number {
   let total = 0;
   for (const message of messages) {
     for (const part of message.content) {
+      // Tool calls and tool results are sent to the API verbatim by
+      // convertMessages (name + JSON arguments, and the result text), and in
+      // agent mode they are usually the largest part of the payload. They
+      // were previously ignored here, so the context-window guard in
+      // provider.ts and the output-budget calculation could be bypassed by
+      // a conversation whose visible text was short but whose tool payload
+      // was large, and the API rejected it instead of the structured
+      // TOKEN_LIMIT_EXCEEDED error.
+      const toolCall = getToolCallInfo(part);
+      if (toolCall) {
+        total += estimateTokens(toolCall.name ?? "");
+        total += estimateTokens(stringifyToolArguments(toolCall.args));
+        continue;
+      }
+      if (isToolResultPart(part)) {
+        for (const text of getToolResultTexts(part)) {
+          total += estimateTokens(text);
+        }
+        continue;
+      }
       const textValue = getTextPartValue(part) ?? getDataPartTextValue(part);
       if (textValue !== undefined) {
         total += estimateTokens(textValue);
