@@ -676,6 +676,69 @@ describe("fetchWithRetry", () => {
     }
   });
 
+  it("cancels the body of a retryable response before retrying", async () => {
+    const cancel = jest.fn().mockResolvedValue(undefined);
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: "Service Unavailable",
+        headers: new Headers(),
+        body: { cancel },
+      } as any)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+      } as any);
+
+    const response = await fetchWithRetry("https://example.com", {}, 3);
+
+    expect(response.ok).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels the body of the final retryable response when retries are exhausted", async () => {
+    const cancel = jest.fn().mockResolvedValue(undefined);
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: new Headers(),
+      body: { cancel },
+    } as any);
+
+    await expect(fetchWithRetry("https://example.com", {}, 2)).rejects.toThrow("HTTP 429");
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("still retries when cancelling a retryable response body rejects", async () => {
+    const cancel = jest.fn().mockRejectedValue(new Error("already consumed"));
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        statusText: "Bad Gateway",
+        headers: new Headers(),
+        body: { cancel },
+      } as any)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+      } as any);
+
+    const response = await fetchWithRetry("https://example.com", {}, 3);
+
+    expect(response.ok).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   // The request timeout fires while a retry is waiting out a 429: the wait now aborts instead of
   // running to completion, so the caller sees the cancellation immediately.
   it("aborts during the retry wait when the signal fires", async () => {

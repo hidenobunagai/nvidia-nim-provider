@@ -85,6 +85,25 @@ function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
   });
 }
 
+/**
+ * Release a retryable response that will not be returned to the caller.
+ *
+ * A `Response` whose body is never read or cancelled keeps its underlying
+ * connection occupied until the body is garbage-collected or times out.
+ * Retrying without releasing the previous response can therefore stall the
+ * retry behind the very 429/503 response it is trying to recover from, and
+ * repeated retries can exhaust the connection pool. Cancelling is
+ * best-effort: a body that is already consumed, locked, or absent (as in
+ * some test doubles) must never turn a retryable failure into a new error.
+ */
+async function discardResponseBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Best effort only — see the comment above.
+  }
+}
+
 export async function fetchWithRetry(
   url: string,
   init: RequestInit,
@@ -105,7 +124,10 @@ export async function fetchWithRetry(
           "fetchWithRetry",
           `Attempt ${i + 1} failed with ${response.status}, retrying after ${delay}ms`,
         );
+        await discardResponseBody(response);
         await sleep(delay, init.signal);
+      } else {
+        await discardResponseBody(response);
       }
     } catch (error) {
       lastError = toError(error);
