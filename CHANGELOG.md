@@ -1,5 +1,15 @@
 # Change Log
 
+## [0.3.10] - 2026-12-06
+
+### Fixed
+
+- **Retryable responses were discarded without releasing their bodies, so the retry could stall behind the response it was recovering from.** `fetchWithRetry` (`src/api.ts`) built a generic `HTTP <status>` error for 429/502/503/504 responses and moved on without reading or cancelling the body; an unconsumed `Response` body keeps its underlying connection occupied until garbage collection or timeout, so repeated retries could also exhaust the connection pool. A best-effort `discardResponseBody` helper now cancels the body before the retry wait and on the final attempt, and a body that is absent, already consumed, or whose cancellation rejects never turns a retryable failure into a new error.
+
+### Added
+
+- **Tests for the response-body release** (`tests/api.test.ts`): three new cases — the body is cancelled before a retry, the final attempt's body is cancelled when retries are exhausted, and a retry still proceeds when cancellation rejects. 17 suites, 295 tests.
+
 ## [0.3.9] - 2026-11-30
 
 ### Fixed
