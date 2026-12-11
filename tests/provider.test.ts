@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import { fetchModels, streamChatCompletion } from "../src/api";
 import { CONTEXT_WINDOW_SAFETY_MARGIN } from "../src/constants";
 import { NvidiaNimChatModelProvider } from "../src/provider";
-import { estimateTokens } from "../src/tokenizer";
+import { estimateMessagesTokens, estimateTokens } from "../src/tokenizer";
 
 jest.mock("../src/api", () => ({
   fetchModels: jest.fn(),
@@ -4689,5 +4689,82 @@ describe("NvidiaNimChatModelProvider", () => {
         }),
       ]),
     );
+  });
+
+  describe("provideTokenCount", () => {
+    const model = { id: "kimi-k2.6" } as any;
+    const token = { isCancellationRequested: false } as any;
+
+    it("counts a plain string with estimateTokens", async () => {
+      await expect(provider.provideTokenCount(model, "Hello world", token)).resolves.toBe(
+        estimateTokens("Hello world"),
+      );
+    });
+
+    it("counts text parts of a message", async () => {
+      const message = {
+        role: 1,
+        content: [new (vscode as any).LanguageModelTextPart("Hello")],
+      } as any;
+      await expect(provider.provideTokenCount(model, message, token)).resolves.toBe(
+        estimateTokens("Hello"),
+      );
+    });
+
+    it("counts tool call name and JSON arguments instead of a flat 2 tokens", async () => {
+      const args = { city: "Tokyo" };
+      const message = {
+        role: 2,
+        content: [new (vscode as any).LanguageModelToolCallPart("call_1", "get_weather", args)],
+      } as any;
+      const count = await provider.provideTokenCount(model, message, token);
+      expect(count).toBe(estimateTokens("get_weather") + estimateTokens(JSON.stringify(args)));
+      expect(count).toBeGreaterThan(2);
+    });
+
+    it("counts tool result text instead of a flat 2 tokens", async () => {
+      const message = {
+        role: 1,
+        content: [
+          new (vscode as any).LanguageModelToolResultPart("call_1", [
+            new (vscode as any).LanguageModelTextPart("Sunny, 25C"),
+          ]),
+        ],
+      } as any;
+      await expect(provider.provideTokenCount(model, message, token)).resolves.toBe(
+        estimateTokens("Sunny, 25C"),
+      );
+    });
+
+    it("counts a large tool result that the flat estimate would hide", async () => {
+      const longResult = "x".repeat(2000);
+      const message = {
+        role: 1,
+        content: [
+          new (vscode as any).LanguageModelTextPart("hi"),
+          new (vscode as any).LanguageModelToolResultPart("call_1", [
+            new (vscode as any).LanguageModelTextPart(longResult),
+          ]),
+        ],
+      } as any;
+      const count = await provider.provideTokenCount(model, message, token);
+      expect(count).toBe(estimateTokens("hi") + estimateTokens(longResult));
+      expect(count).toBeGreaterThan(900);
+    });
+
+    it("agrees with estimateMessagesTokens for a mixed message", async () => {
+      const message = {
+        role: 2,
+        content: [
+          new (vscode as any).LanguageModelTextPart("Let me check"),
+          new (vscode as any).LanguageModelToolCallPart("call_1", "get_weather", {
+            city: "Tokyo",
+          }),
+        ],
+      } as any;
+      await expect(provider.provideTokenCount(model, message, token)).resolves.toBe(
+        estimateMessagesTokens([message] as any),
+      );
+    });
   });
 });
