@@ -689,22 +689,18 @@ export class NvidiaNimChatModelProvider implements LanguageModelChatProvider {
     if (typeof text === "string") {
       return Promise.resolve(estimateTokens(text));
     }
-    let total = 0;
-    for (const part of text.content) {
-      if (part instanceof vscode.LanguageModelTextPart) {
-        total += estimateTokens(part.value);
-      } else if (
-        typeof part === "object" &&
-        part !== null &&
-        "value" in part &&
-        typeof (part as { value?: unknown }).value === "string"
-      ) {
-        total += estimateTokens((part as { value: string }).value);
-      } else {
-        total += 2; // rough estimate for non-text parts
-      }
-    }
-    return Promise.resolve(total);
+    // Delegate to estimateMessagesTokens so this count cannot drift from
+    // the internal context-window guard in provideLanguageModelChatResponse:
+    // the previous hand-rolled loop counted only text parts and added a
+    // flat 2 tokens for everything else, so a tool call's name and JSON
+    // arguments and a tool result's text — usually the largest share of an
+    // agent-mode conversation, and sent to the API verbatim — were almost
+    // entirely missing from the count VS Code itself uses.
+    return Promise.resolve(
+      estimateMessagesTokens([
+        text as unknown as { content: (vscode.LanguageModelInputPart | LegacyPart)[] },
+      ]),
+    );
   }
 
   private async ensureApiKey(
