@@ -1,5 +1,15 @@
 # Change Log
 
+## [0.3.11] - 2026-12-11
+
+### Fixed
+
+- **`provideTokenCount` counted tool calls and tool results as a flat 2 tokens, so VS Code's own token count hid most of an agent-mode conversation.** The provider's `provideTokenCount` (`src/provider.ts`) counted only text parts and added 2 tokens for everything else, while `convertMessages` sends tool call parts (name + JSON arguments) and tool result parts to the API verbatim — the same undercount fixed for the internal context-window guard in 0.3.9, left behind in this entry point. A conversation whose visible text was short but whose tool payload was large therefore looked far under the limit to VS Code. `provideTokenCount` now delegates to `estimateMessagesTokens`, reusing the same extraction the internal guard uses, so the two counts cannot drift apart.
+
+### Added
+
+- **Tests for `provideTokenCount`** (`tests/provider.test.ts`): six new cases — a plain string, text parts, tool call name + arguments, tool result text, a 2,000-character tool result that the flat estimate would hide, and agreement with `estimateMessagesTokens` for a mixed message. 17 suites, 301 tests.
+
 ## [0.3.10] - 2026-12-06
 
 ### Fixed
