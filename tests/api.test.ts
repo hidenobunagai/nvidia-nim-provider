@@ -272,7 +272,7 @@ describe("streamChatCompletion", () => {
     } as any);
 
     const gen = streamChatCompletion("key", { model: "kimi-k2.6", messages: [], stream: true });
-    await expect(gen.next()).rejects.toThrow("HTTP 429");
+    await expect(gen.next()).rejects.toThrow("[RATE_LIMITED] Rate limited.");
     expect(fetch).toHaveBeenCalledTimes(3);
   });
   it("handles partial lines across chunks", async () => {
@@ -700,7 +700,7 @@ describe("fetchWithRetry", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it("cancels the body of the final retryable response when retries are exhausted", async () => {
+  it("returns the final retryable response without cancelling it when retries are exhausted", async () => {
     const cancel = jest.fn().mockResolvedValue(undefined);
     global.fetch = jest.fn().mockResolvedValue({
       ok: false,
@@ -708,11 +708,30 @@ describe("fetchWithRetry", () => {
       statusText: "Too Many Requests",
       headers: new Headers(),
       body: { cancel },
+      text: async () => "Rate limited detail",
     } as any);
 
-    await expect(fetchWithRetry("https://example.com", {}, 2)).rejects.toThrow("HTTP 429");
-    expect(cancel).toHaveBeenCalledTimes(2);
+    const response = await fetchWithRetry("https://example.com", {}, 2);
+    expect(response.status).toBe(429);
+    await expect(response.text()).resolves.toBe("Rate limited detail");
+    // Only the intermediate (retried) response is discarded; the final one is handed to the caller.
+    expect(cancel).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns the last 503 response after exhausting retries so callers can read its body", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      statusText: "Service Unavailable",
+      headers: new Headers(),
+      text: async () => "upstream unavailable detail",
+    } as any);
+
+    const response = await fetchWithRetry("https://example.com", {}, 3);
+    expect(response.status).toBe(503);
+    await expect(response.text()).resolves.toBe("upstream unavailable detail");
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   it("still retries when cancelling a retryable response body rejects", async () => {
