@@ -1,5 +1,15 @@
 # Change Log
 
+## [0.3.12] - 2026-12-16
+
+### Fixed
+
+- **Exhausted retries threw a generic `HTTP <status>` error and discarded the API's own error detail.** `fetchWithRetry` (`src/api.ts`) cancelled the body of the final 429/502/503/504 response and threw `HTTP 429 Too Many Requests`-style text, so `streamChatCompletion` could not build its detailed `[RATE_LIMITED]` / `[SERVER_ERROR]` messages — even though non-retryable errors were already returned to the caller for exactly that purpose. The final retryable response is now returned without cancelling its body (ownership passes to the caller), so its body and headers survive; intermediate retryable responses are still discarded before retrying.
+
+### Added
+
+- **Tests for the retry-exhaustion return** (`tests/api.test.ts`): the final 429 response is returned without cancellation and its body stays readable, the last 503 response is returned after three attempts, and a streamed 429 now surfaces as `[RATE_LIMITED]` with the API detail instead of `HTTP 429`. 17 suites, 302 tests.
+
 ## [0.3.11] - 2026-12-11
 
 ### Fixed
