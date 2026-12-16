@@ -116,7 +116,6 @@ export async function fetchWithRetry(
       if (response.ok || !isRetryableHttpError(response.status)) {
         return response;
       }
-      lastError = new Error(`HTTP ${response.status} ${response.statusText}`);
       if (i < retries - 1) {
         const retryAfter = getRetryAfterMs(response);
         const delay = calculateRetryDelay(i, retryAfter);
@@ -127,7 +126,14 @@ export async function fetchWithRetry(
         await discardResponseBody(response);
         await sleep(delay, init.signal);
       } else {
-        await discardResponseBody(response);
+        // Retries exhausted: return the last response instead of throwing a
+        // generic "HTTP <status>" error. Callers read the body and headers
+        // to build a detailed message (e.g. [RATE_LIMITED] with the API's
+        // own explanation, or [SERVER_ERROR]); discarding the body here
+        // would lose that detail, unlike non-retryable errors which are
+        // already returned above for the same reason. The body must NOT
+        // be cancelled here — ownership passes to the caller.
+        return response;
       }
     } catch (error) {
       lastError = toError(error);
