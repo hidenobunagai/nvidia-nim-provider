@@ -175,6 +175,13 @@ export async function fetchModels(
       signal,
     });
     if (!response.ok) {
+      // The caller only learns that discovery failed, so nothing will ever
+      // read this body. Release it before dropping the response — the same
+      // connection-pool concern discardResponseBody documents for the retry
+      // loop applies to this final response (a non-retryable error, or the
+      // last response after retries are exhausted and fetchWithRetry has
+      // deliberately handed ownership to the caller).
+      await discardResponseBody(response);
       return null;
     }
     const data = (await response.json()) as NvidiaModelListResponse;

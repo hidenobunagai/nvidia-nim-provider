@@ -194,6 +194,54 @@ describe("fetchModels", () => {
     expect(result).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  it("cancels the body of a non-ok response before returning null", async () => {
+    const cancel = jest.fn().mockResolvedValue(undefined);
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      statusText: "Unauthorized",
+      body: { cancel },
+    } as any);
+
+    const result = await fetchModels("bad-key");
+    expect(result).toBeNull();
+    // Nothing downstream reads this body, so it must be released instead of
+    // leaving the connection occupied until garbage collection.
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels the final response body when retries are exhausted", async () => {
+    const cancel = jest.fn().mockResolvedValue(undefined);
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      statusText: "Service Unavailable",
+      headers: new Headers(),
+      body: { cancel },
+    } as any);
+
+    const result = await fetchModels("test-key");
+    expect(result).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(3);
+    // Two intermediate responses are discarded by the retry loop itself; the
+    // final one is handed to fetchModels, which must discard it too.
+    expect(cancel).toHaveBeenCalledTimes(3);
+  }, 10000);
+
+  it("still returns null when cancelling the error body rejects", async () => {
+    const cancel = jest.fn().mockRejectedValue(new Error("already consumed"));
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      statusText: "Forbidden",
+      body: { cancel },
+    } as any);
+
+    const result = await fetchModels("bad-key");
+    expect(result).toBeNull();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("streamChatCompletion", () => {
