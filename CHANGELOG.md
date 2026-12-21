@@ -1,5 +1,15 @@
 # Change Log
 
+## [0.3.13] - 2026-12-21
+
+### Fixed
+
+- **A failed model discovery left its error response body unread, occupying the connection until garbage collection.** `fetchModels` (`src/api.ts`) returned `null` for a non-ok `/models` response without reading or cancelling its body — the same leak the retry loop already guards against for intermediate responses. The final response that `fetchWithRetry` deliberately hands to the caller (a non-retryable error, or the last response after retries are exhausted) is now released via `discardResponseBody` before returning `null`; the release is best-effort, so an already-consumed or locked body never turns a failed discovery into a new error.
+
+### Added
+
+- **Tests for the `fetchModels` error-body release** (`tests/api.test.ts`): a non-retryable 401 body is cancelled before returning null, the retries-exhausted final 503 body is cancelled as well (three cancels in total, including the retry loop's own), and a rejecting `body.cancel()` still returns null. 17 suites, 305 tests.
+
 ## [0.3.12] - 2026-12-16
 
 ### Fixed
