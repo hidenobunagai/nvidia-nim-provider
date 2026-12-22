@@ -311,8 +311,8 @@ const KNOWN_MODEL_OVERRIDES: Record<string, Partial<NormalizedNvidiaModel>> = {
   },
   "nvidia/nemotron-3.5-lightning-30b-a3b": {
     displayName: "Nemotron 3.5 Lightning 30B A3B",
-    contextWindow: 262144,
-    maxOutputTokens: 262144,
+    contextWindow: 1048576,
+    maxOutputTokens: 1048576,
   },
   "nvidia/nemotron-4-340b-instruct": {
     displayName: "Nemotron 4 340B Instruct",

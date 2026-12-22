@@ -1,5 +1,11 @@
 # Change Log
 
+## [0.3.14] - 2026-12-23
+
+### Changed
+
+- **Nemotron 3.5 Lightning 30B A3B now reports a 1M-token context window and 1M max output.** Synced from the pi-ai 1.11.0 NVIDIA catalog: `nvidia/nemotron-3.5-lightning-30b-a3b` in `KNOWN_MODEL_OVERRIDES` (`src/model-catalog.ts`) moves `contextWindow` and `maxOutputTokens` from 262144 to 1048576, so VS Code no longer truncates long conversations for this model at 256K. `docs/models.md` notes the 1M context. No other catalog differences were detected.
+
 ## [0.3.13] - 2026-12-21
 
 ### Fixed

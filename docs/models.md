@@ -47,7 +47,7 @@ when the API omits metadata:
 | `meta/llama-3.2-11b-vision-instruct` / `llama-3.2-90b-vision-instruct` | Llama 3.2 Vision Instruct | vision |
 | `nvidia/nemotron-3-nano-30b-a3b` / `nemotron-3-super-120b-a12b` / `nemotron-3-ultra-550b-a55b` | Nemotron 3 Nano/Super/Ultra | |
 | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | Nemotron 3 Nano Omni 30B A3B Reasoning | vision |
-| `nvidia/nemotron-3.5-lightning-30b-a3b` | Nemotron 3.5 Lightning 30B A3B | |
+| `nvidia/nemotron-3.5-lightning-30b-a3b` | Nemotron 3.5 Lightning 30B A3B | 1M context |
 | `nvidia/llama-3.3-nemotron-super-49b-v1` / `-v1.5` | Llama 3.3 Nemotron Super 49B V1 / V1.5 | reasoning |
 | `nvidia/llama-3.1-nemotron-51b-instruct` / `llama-3.1-nemotron-70b-instruct` | Llama 3.1 Nemotron 51B / 70B Instruct | |
 | `nvidia/llama-3.1-nemotron-nano-8b-v1` / `llama-3.1-nemotron-nano-vl-8b-v1` | Nemotron Nano 8B / Nano VL 8B | VL = vision |
