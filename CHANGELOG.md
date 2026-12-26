@@ -1,5 +1,15 @@
 # Change Log
 
+## [0.3.15] - 2026-12-26
+
+### Fixed
+
+- **Leaving a chat stream early left the response stream open, occupying the connection while the model kept generating unread output.** `streamChatCompletion` (`src/api.ts`) only released the reader's lock in its `finally` block, so a consumer that broke out of its `for await` loop — or threw inside it, which is how the streaming caller surfaces a VS Code cancellation — never cancelled the underlying stream. The generator now tracks how it exits: a stream the server closed itself needs no cancel, and the error paths that can leave a live reader (idle timeout, oversized SSE line) still cancel it themselves exactly once, while an early consumer exit now awaits a best-effort `reader.cancel()` before the lock is released; a rejecting cancel is swallowed so it cannot mask the early exit.
+
+### Added
+
+- **Tests for the early-exit reader cancel** (`tests/api.test.ts`): the reader is cancelled before its lock is released when the consumer breaks out early, a rejecting cancel does not throw, and a normally completed stream is not cancelled. 17 suites, 308 tests.
+
 ## [0.3.14] - 2026-12-23
 
 ### Changed
