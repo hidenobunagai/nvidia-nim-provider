@@ -318,10 +318,25 @@ export async function* streamChatCompletion(
     });
   }
 
+  // `streamDone` is set only when the server closes the stream itself, and
+  // `streamFailed` when this generator is already unwinding with an error
+  // (the paths that can leave a live reader — idle timeout, oversized line —
+  // cancel it themselves before throwing). The remaining exit is the
+  // consumer leaving early: breaking out of its `for await` loop, or
+  // throwing inside it (the caller turns a VS Code cancellation into a
+  // throw there). That leaves the stream open on the server side, so the
+  // `finally` below cancels the reader to release the connection and stop
+  // the model generating output nobody will read.
+  let streamDone = false;
+  let streamFailed = false;
+
   try {
     while (true) {
       const { done, value } = await readWithTimeout();
-      if (done) break;
+      if (done) {
+        streamDone = true;
+        break;
+      }
 
       lastChunkTime = Date.now();
 
@@ -357,6 +372,7 @@ export async function* streamChatCompletion(
       }
     }
   } catch (error) {
+    streamFailed = true;
     if (isTimeoutError(error)) {
       const idleSec = Math.round((Date.now() - lastChunkTime) / 1000);
       throw new Error(
@@ -365,6 +381,14 @@ export async function* streamChatCompletion(
     }
     throw error;
   } finally {
+    if (!streamDone && !streamFailed) {
+      try {
+        await reader.cancel();
+      } catch {
+        // Best effort only: a reader that is already errored or cancelled
+        // must not mask the early exit that got us here.
+      }
+    }
     reader.releaseLock();
   }
 }

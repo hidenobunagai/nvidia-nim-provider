@@ -284,6 +284,120 @@ describe("streamChatCompletion", () => {
     expect(results[0].choices[0].delta.content).toBe("Hello");
   });
 
+  it("cancels the reader when the consumer breaks out of the stream early", async () => {
+    const chunk: NvidiaNimStreamResponse = {
+      id: "1",
+      object: "chat.completion.chunk",
+      created: 1,
+      model: "kimi-k2.6",
+      choices: [{ index: 0, delta: { content: "Hello" }, finish_reason: null }],
+    };
+    const encoder = new TextEncoder();
+    const reader = {
+      read: jest
+        .fn()
+        .mockResolvedValueOnce({
+          done: false,
+          value: encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`),
+        })
+        .mockReturnValue(new Promise(() => undefined)),
+      cancel: jest.fn().mockResolvedValue(undefined),
+      releaseLock: jest.fn(),
+    };
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      body: { getReader: () => reader },
+    } as any);
+
+    const gen = streamChatCompletion("key", { model: "kimi-k2.6", messages: [], stream: true });
+    for await (const item of gen) {
+      expect(item.choices[0].delta.content).toBe("Hello");
+      break;
+    }
+
+    expect(reader.cancel).toHaveBeenCalledTimes(1);
+    expect(reader.releaseLock).toHaveBeenCalledTimes(1);
+    expect(reader.cancel.mock.invocationCallOrder[0]).toBeLessThan(
+      reader.releaseLock.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("does not throw when cancelling the reader on early exit rejects", async () => {
+    const chunk: NvidiaNimStreamResponse = {
+      id: "1",
+      object: "chat.completion.chunk",
+      created: 1,
+      model: "kimi-k2.6",
+      choices: [{ index: 0, delta: { content: "Hello" }, finish_reason: null }],
+    };
+    const encoder = new TextEncoder();
+    const reader = {
+      read: jest
+        .fn()
+        .mockResolvedValueOnce({
+          done: false,
+          value: encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`),
+        })
+        .mockReturnValue(new Promise(() => undefined)),
+      cancel: jest.fn().mockRejectedValue(new Error("already errored")),
+      releaseLock: jest.fn(),
+    };
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      body: { getReader: () => reader },
+    } as any);
+
+    const gen = streamChatCompletion("key", { model: "kimi-k2.6", messages: [], stream: true });
+    const seen: NvidiaNimStreamResponse[] = [];
+    await expect(
+      (async () => {
+        for await (const item of gen) {
+          seen.push(item);
+          break;
+        }
+      })(),
+    ).resolves.toBeUndefined();
+    expect(seen).toHaveLength(1);
+    expect(reader.cancel).toHaveBeenCalledTimes(1);
+    expect(reader.releaseLock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not cancel the reader when the stream completes normally", async () => {
+    const chunk: NvidiaNimStreamResponse = {
+      id: "1",
+      object: "chat.completion.chunk",
+      created: 1,
+      model: "kimi-k2.6",
+      choices: [{ index: 0, delta: { content: "Hello" }, finish_reason: null }],
+    };
+    const encoder = new TextEncoder();
+    const reader = {
+      read: jest
+        .fn()
+        .mockResolvedValueOnce({
+          done: false,
+          value: encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`),
+        })
+        .mockResolvedValueOnce({ done: true, value: undefined }),
+      cancel: jest.fn().mockResolvedValue(undefined),
+      releaseLock: jest.fn(),
+    };
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      body: { getReader: () => reader },
+    } as any);
+
+    const gen = streamChatCompletion("key", { model: "kimi-k2.6", messages: [], stream: true });
+    const results: NvidiaNimStreamResponse[] = [];
+    for await (const item of gen) {
+      results.push(item);
+    }
+
+    expect(results).toHaveLength(1);
+    expect(reader.cancel).not.toHaveBeenCalled();
+    expect(reader.releaseLock).toHaveBeenCalledTimes(1);
+  });
+
   it("throws on non-ok response", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: false,
