@@ -1,5 +1,15 @@
 # Change Log
 
+## [0.3.16] - 2026-12-31
+
+### Fixed
+
+- **SSE chunks sent as `data:{...}` without a space after the colon were silently dropped, surfacing as an empty response.** `parseSseLine` (`src/api.ts`) required exactly `data: `, but the SSE spec makes the space after the field colon optional (at most one leading space is removed from the value), so OpenAI-compatible servers and proxies that emit `data:{...}` or `data:[DONE]` lost every chunk. The parser now accepts the `data:` prefix, removes at most one leading space, and treats a trimmed `[DONE]` payload as the terminator.
+
+### Added
+
+- **Tests for the SSE data-field variants** (`tests/api.test.ts`): chunks sent as `data:` without a space (including `data:[DONE]`) are yielded, and a CRLF stream is covered as regression protection. 17 suites, 310 tests.
+
 ## [0.3.15] - 2026-12-26
 
 ### Fixed
