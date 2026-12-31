@@ -498,6 +498,72 @@ describe("streamChatCompletion", () => {
     expect(results).toHaveLength(0);
   });
 
+  it("yields chunks sent as `data:` without a space after the colon", async () => {
+    const chunk: NvidiaNimStreamResponse = {
+      id: "1",
+      object: "chat.completion.chunk",
+      created: 1,
+      model: "kimi-k2.6",
+      choices: [{ index: 0, delta: { content: "Hello" }, finish_reason: null }],
+    };
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        // The SSE spec makes the space after the colon optional; a server or
+        // proxy that omits it must not have every chunk silently dropped.
+        controller.enqueue(encoder.encode(`data:${JSON.stringify(chunk)}\n\n`));
+        controller.enqueue(encoder.encode("data:[DONE]\n\n"));
+        controller.close();
+      },
+    });
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      body: stream,
+    } as any);
+
+    const gen = streamChatCompletion("key", { model: "kimi-k2.6", messages: [], stream: true });
+    const results: NvidiaNimStreamResponse[] = [];
+    for await (const item of gen) {
+      results.push(item);
+    }
+
+    expect(results).toHaveLength(1);
+    expect(results[0].choices[0].delta.content).toBe("Hello");
+  });
+
+  it("yields chunks from a CRLF stream", async () => {
+    const chunk: NvidiaNimStreamResponse = {
+      id: "1",
+      object: "chat.completion.chunk",
+      created: 1,
+      model: "kimi-k2.6",
+      choices: [{ index: 0, delta: { content: "Hello" }, finish_reason: null }],
+    };
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\r\n\r\n`));
+        controller.enqueue(encoder.encode("data: [DONE]\r\n\r\n"));
+        controller.close();
+      },
+    });
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      body: stream,
+    } as any);
+
+    const gen = streamChatCompletion("key", { model: "kimi-k2.6", messages: [], stream: true });
+    const results: NvidiaNimStreamResponse[] = [];
+    for await (const item of gen) {
+      results.push(item);
+    }
+
+    expect(results).toHaveLength(1);
+    expect(results[0].choices[0].delta.content).toBe("Hello");
+  });
+
   it("uses dynamic idle timeout based on maxOutputTokens", async () => {
     const chunk: NvidiaNimStreamResponse = {
       id: "1",

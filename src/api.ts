@@ -200,9 +200,15 @@ const MAX_SSE_BUFFER_SIZE = 1024 * 1024;
 
 function parseSseLine(line: string): NvidiaNimStreamResponse | undefined {
   const trimmed = line.trim();
-  if (!trimmed.startsWith("data: ")) return undefined;
-  const data = trimmed.slice(6);
-  if (data === "[DONE]") return undefined;
+  // The SSE spec makes the space after the field colon optional: the value is
+  // "the field value with at most one leading space removed". OpenAI-compatible
+  // servers and proxies therefore legitimately emit both `data: {...}` and
+  // `data:{...}` (and `data:[DONE]`). Requiring the space silently dropped
+  // every chunk from the second form, which surfaced as an empty response.
+  if (!trimmed.startsWith("data:")) return undefined;
+  let data = trimmed.slice("data:".length);
+  if (data.startsWith(" ")) data = data.slice(1);
+  if (data.trim() === "[DONE]") return undefined;
   try {
     return JSON.parse(data) as NvidiaNimStreamResponse;
   } catch {
